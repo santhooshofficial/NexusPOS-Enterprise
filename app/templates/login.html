@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NexusPOS — Login</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        --bg: #0d0d14; --surface: #13131f; --elevated: #1a1a2e;
+        --accent: #4f46e5; --accent-glow: rgba(79,70,229,0.3);
+        --text: #e8eaf6; --muted: #9399b8; --border: rgba(255,255,255,0.07);
+        --success: #10b981; --danger: #ef4444;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: 'Sora', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: grid;
+        grid-template-columns: 1fr 480px;
+      }
+      .left-panel {
+        background: linear-gradient(135deg, #0d0d14 0%, #1a1a3e 50%, #0d0d14 100%);
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 60px;
+        position: relative; overflow: hidden;
+      }
+      .left-panel::before {
+        content: '';
+        position: absolute; inset: 0;
+        background: radial-gradient(ellipse at 30% 50%, rgba(79,70,229,0.15) 0%, transparent 60%),
+                    radial-gradient(ellipse at 70% 20%, rgba(129,140,248,0.08) 0%, transparent 50%);
+      }
+      .glow-circle {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(60px);
+        opacity: 0.15;
+      }
+      .glow-1 { width: 400px; height: 400px; background: var(--accent); top: -100px; left: -100px; }
+      .glow-2 { width: 300px; height: 300px; background: #818cf8; bottom: -50px; right: -50px; }
+      .brand-hero { position: relative; z-index: 1; text-align: center; }
+      .brand-logo {
+        width: 80px; height: 80px;
+        background: linear-gradient(135deg, var(--accent), #818cf8);
+        border-radius: 20px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 40px;
+        margin: 0 auto 24px;
+        box-shadow: 0 0 40px var(--accent-glow);
+      }
+      .brand-hero h1 { font-size: 42px; font-weight: 700; margin-bottom: 8px; letter-spacing: -1px; }
+      .brand-hero p { font-size: 15px; color: var(--muted); margin-bottom: 40px; }
+      .feature-list { list-style: none; text-align: left; display: inline-block; }
+      .feature-list li { color: var(--muted); font-size: 14px; padding: 6px 0; display: flex; align-items: center; gap: 10px; }
+      .feature-list li::before { content: '◈'; color: var(--accent); }
+      
+      .right-panel {
+        background: var(--surface);
+        border-left: 1px solid var(--border);
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 60px 40px;
+      }
+      .login-box { width: 100%; max-width: 360px; }
+      .login-box h2 { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+      .login-box p { font-size: 13px; color: var(--muted); margin-bottom: 32px; }
+      
+      .form-group { margin-bottom: 18px; }
+      label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 6px; letter-spacing: 0.5px; text-transform: uppercase; }
+      input {
+        width: 100%; background: var(--elevated); border: 1px solid var(--border);
+        border-radius: 8px; color: var(--text); padding: 11px 14px;
+        font-size: 14px; font-family: 'Sora', sans-serif; outline: none;
+        transition: border-color 0.2s, box-shadow 0.2s;
+      }
+      input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+      
+      .btn-login {
+        width: 100%; padding: 13px;
+        background: linear-gradient(135deg, var(--accent), #818cf8);
+        border: none; border-radius: 8px; color: white;
+        font-size: 15px; font-weight: 600; font-family: 'Sora', sans-serif;
+        cursor: pointer; transition: all 0.2s ease; margin-top: 8px;
+        display: flex; align-items: center; justify-content: center; gap: 8px;
+      }
+      .btn-login:hover { transform: translateY(-2px); box-shadow: 0 8px 20px var(--accent-glow); }
+      .btn-login:active { transform: translateY(0); }
+      
+      .demo-creds {
+        margin-top: 24px; padding: 14px 16px;
+        background: var(--elevated); border: 1px solid var(--border);
+        border-radius: 8px; font-size: 12px;
+      }
+      .demo-creds p { color: var(--muted); margin-bottom: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+      .cred-row { display: flex; justify-content: space-between; color: var(--text); padding: 3px 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
+      .cred-label { color: var(--muted); }
+      
+      .error-msg { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: 8px; padding: 10px 14px; color: var(--danger); font-size: 13px; margin-bottom: 16px; display: none; }
+      
+      @media (max-width: 800px) {
+        body { grid-template-columns: 1fr; }
+        .left-panel { display: none; }
+      }
+    </style>
+</head>
+<body>
+    <div class="left-panel">
+        <div class="glow-circle glow-1"></div>
+        <div class="glow-circle glow-2"></div>
+        <div class="brand-hero">
+            <div class="brand-logo">⚡</div>
+            <h1>NexusPOS</h1>
+            <p>Enterprise Point of Sale System</p>
+            <ul class="feature-list">
+                <li>Smart Billing & GST Invoice Generation</li>
+                <li>Real-time Inventory Management</li>
+                <li>AI-Powered Sales Insights</li>
+                <li>Multi-Payment Processing</li>
+                <li>Customer Loyalty Programs</li>
+                <li>Advanced Analytics Dashboard</li>
+            </ul>
+        </div>
+    </div>
+    
+    <div class="right-panel">
+        <div class="login-box">
+            <h2>Welcome back</h2>
+            <p>Sign in to your NexusPOS account</p>
+            
+            <div class="error-msg" id="errorMsg"></div>
+            
+            <form id="loginForm">
+                <div class="form-group">
+                    <label>Username</label>
+                    <input type="text" id="username" name="username" placeholder="Enter username" autocomplete="username" required>
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input type="password" id="password" name="password" placeholder="Enter password" autocomplete="current-password" required>
+                </div>
+                <button type="submit" class="btn-login" id="loginBtn">
+                    <span id="loginText">Sign In</span>
+                    <span id="loginLoader" style="display:none">⟳</span>
+                </button>
+            </form>
+            
+            <div class="demo-creds">
+                <p>Demo Credentials</p>
+                <div class="cred-row"><span class="cred-label">Admin:</span><span>admin / admin123</span></div>
+                <div class="cred-row"><span class="cred-label">Manager:</span><span>manager / manager123</span></div>
+                <div class="cred-row"><span class="cred-label">Staff:</span><span>staff / staff123</span></div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('loginBtn');
+        const errMsg = document.getElementById('errorMsg');
+        btn.disabled = true;
+        errMsg.style.display = 'none';
+        
+        try {
+            const res = await fetch('/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    username: document.getElementById('username').value,
+                    password: document.getElementById('password').value
+                })
+            });
+            const data = await res.json();
+            if (data.success) {
+                window.location.href = data.redirect;
+            } else {
+                errMsg.textContent = data.message || 'Invalid credentials';
+                errMsg.style.display = 'block';
+                btn.disabled = false;
+            }
+        } catch(err) {
+            errMsg.textContent = 'Connection error. Please try again.';
+            errMsg.style.display = 'block';
+            btn.disabled = false;
+        }
+    });
+    </script>
+</body>
+</html>

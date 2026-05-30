@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="stats-grid" id="statsGrid">
+    <div class="stat-card success">
+        <div class="stat-icon">💰</div>
+        <div>
+            <div class="stat-label">Today's Revenue</div>
+            <div class="stat-value" id="todayRevenue">—</div>
+            <div class="stat-sub">Live sales data</div>
+        </div>
+    </div>
+    <div class="stat-card info">
+        <div class="stat-icon">📋</div>
+        <div>
+            <div class="stat-label">Today's Bills</div>
+            <div class="stat-value" id="todayBills">—</div>
+            <div class="stat-sub">Transactions</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon">📦</div>
+        <div>
+            <div class="stat-label">Total Products</div>
+            <div class="stat-value" id="totalProducts">—</div>
+            <div class="stat-sub">Active SKUs</div>
+        </div>
+    </div>
+    <div class="stat-card warning">
+        <div class="stat-icon">⚠️</div>
+        <div>
+            <div class="stat-label">Low Stock Items</div>
+            <div class="stat-value" id="lowStockCount">—</div>
+            <div class="stat-sub">Need reorder</div>
+        </div>
+    </div>
+    <div class="stat-card info">
+        <div class="stat-icon">👥</div>
+        <div>
+            <div class="stat-label">Customers</div>
+            <div class="stat-value" id="totalCustomers">—</div>
+            <div class="stat-sub">Registered</div>
+        </div>
+    </div>
+    <div class="stat-card success">
+        <div class="stat-icon">📅</div>
+        <div>
+            <div class="stat-label">Monthly Revenue</div>
+            <div class="stat-value" id="monthRevenue">—</div>
+            <div class="stat-sub">This month</div>
+        </div>
+    </div>
+</div>
+
+<div class="grid-2 mb-24">
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">Revenue Trend (Last 30 Days)</span>
+        </div>
+        <canvas id="revenueChart" height="200"></canvas>
+    </div>
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">Payment Methods</span>
+        </div>
+        <canvas id="paymentChart" height="200"></canvas>
+    </div>
+</div>
+
+<div class="grid-2 mb-24">
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">Top Selling Products</span>
+        </div>
+        <canvas id="topProductsChart" height="240"></canvas>
+    </div>
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">🤖 AI Insights</span>
+        </div>
+        <div id="aiInsights" style="display:flex;flex-direction:column;gap:10px">
+            <div class="empty-state"><div class="loading"></div><p style="margin-top:10px">Analyzing data...</p></div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">Recent Transactions</span>
+        <a href="/billing" class="btn btn-ghost btn-sm">View Billing →</a>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Invoice #</th>
+                    <th>Customer</th>
+                    <th>Items</th>
+                    <th>Amount</th>
+                    <th>Payment</th>
+                    <th>Status</th>
+                    <th>Time</th>
+                </tr>
+            </thead>
+            <tbody id="recentBills">
+                <tr><td colspan="7" class="text-center text-muted">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Load summary stats
+async function loadStats() {
+    const data = await api('/analytics/api/summary');
+    document.getElementById('todayRevenue').textContent = formatCurrency(data.today_sales);
+    document.getElementById('monthRevenue').textContent = formatCurrency(data.month_sales);
+    document.getElementById('totalProducts').textContent = data.total_products;
+    document.getElementById('lowStockCount').textContent = data.low_stock_count;
+    document.getElementById('totalCustomers').textContent = data.total_customers;
+    
+    const todayBillsData = await api('/billing/api/today-stats');
+    document.getElementById('todayBills').textContent = todayBillsData.total_bills;
+}
+
+// Revenue Chart
+async function loadRevenueChart() {
+    const data = await api('/analytics/api/revenue?period=daily');
+    const labels = data.map(d => { const dt = new Date(d.date); return dt.toLocaleDateString('en-IN', {day:'2-digit',month:'short'}); });
+    const values = data.map(d => d.revenue);
+    
+    new Chart(document.getElementById('revenueChart'), {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Revenue (₹)',
+                data: values,
+                borderColor: '#4f46e5',
+                backgroundColor: 'rgba(79,70,229,0.1)',
+                fill: true,
+                tension: 0.4,
+                pointRadius: 3,
+                pointBackgroundColor: '#4f46e5'
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { ticks: { color: '#9399b8', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                y: { ticks: { color: '#9399b8', font: { size: 10 }, callback: v => '₹' + v.toLocaleString('en-IN') }, grid: { color: 'rgba(255,255,255,0.04)' } }
+            }
+        }
+    });
+}
+
+// Payment Chart
+async function loadPaymentChart() {
+    const data = await api('/analytics/api/payment-breakdown?days=30');
+    const colors = { cash: '#10b981', upi: '#4f46e5', card: '#06b6d4', split: '#f59e0b' };
+    new Chart(document.getElementById('paymentChart'), {
+        type: 'doughnut',
+        data: {
+            labels: data.map(d => d.method.toUpperCase()),
+            datasets: [{
+                data: data.map(d => d.total),
+                backgroundColor: data.map(d => colors[d.method] || '#9399b8'),
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: { labels: { color: '#9399b8', font: { size: 12 } } }
+            }
+        }
+    });
+}
+
+// Top Products Chart
+async function loadTopProducts() {
+    const data = await api('/analytics/api/top-products?limit=7');
+    new Chart(document.getElementById('topProductsChart'), {
+        type: 'bar',
+        data: {
+            labels: data.map(d => d.product_name.substring(0, 20)),
+            datasets: [{
+                label: 'Revenue (₹)',
+                data: data.map(d => d.total_revenue),
+                backgroundColor: 'rgba(79,70,229,0.7)',
+                borderColor: '#4f46e5',
+                borderWidth: 1,
+                borderRadius: 4
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { ticks: { color: '#9399b8', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                y: { ticks: { color: '#9399b8', font: { size: 10 } }, grid: { display: false } }
+            }
+        }
+    });
+}
+
+// AI Insights
+async function loadAIInsights() {
+    const insights = await api('/analytics/api/ai-insights');
+    const container = document.getElementById('aiInsights');
+    if (!insights.length) {
+        container.innerHTML = '<div class="empty-state"><p>Not enough data for insights yet.</p></div>';
+        return;
+    }
+    container.innerHTML = insights.map(i => `
+        <div class="insight-card ${i.severity}">
+            <div class="insight-icon">${i.icon}</div>
+            <div>
+                <div class="insight-title">${i.title}</div>
+                <div class="insight-msg">${i.message}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+// Recent bills
+async function loadRecentBills() {
+    const data = await api('/billing/api/bills?per_page=8');
+    const tbody = document.getElementById('recentBills');
+    if (!data.bills.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No transactions yet</td></tr>';
+        return;
+    }
+    const statusBadge = { paid: 'success', pending: 'warning', cancelled: 'danger', partial: 'info' };
+    tbody.innerHTML = data.bills.map(b => `
+        <tr>
+            <td><span style="font-family:var(--font-mono);font-size:12px;color:var(--text-accent)">${b.bill_number}</span></td>
+            <td>${b.customer_name}</td>
+            <td>${b.items.length} item(s)</td>
+            <td style="font-family:var(--font-mono);font-weight:600">${formatCurrency(b.grand_total)}</td>
+            <td>${b.payments.map(p => p.payment_method.toUpperCase()).join(', ') || '—'}</td>
+            <td><span class="badge badge-${statusBadge[b.payment_status]||'info'}">${b.payment_status}</span></td>
+            <td style="color:var(--text-muted);font-size:12px">${new Date(b.created_at).toLocaleTimeString('en-IN')}</td>
+        </tr>
+    `).join('');
+}
+
+// Init
+Chart.defaults.color = '#9399b8';
+Chart.defaults.borderColor = 'rgba(255,255,255,0.07)';
+loadStats();
+loadRevenueChart();
+loadPaymentChart();
+loadTopProducts();
+loadAIInsights();
+loadRecentBills();
+setInterval(loadStats, 30000);
+setInterval(loadRecentBills, 30000);
+</script>
+{% endblock %}

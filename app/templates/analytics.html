@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block page_title %}Sales Analytics{% endblock %}
+
+{% block content %}
+<div class="flex-between mb-24">
+    <div style="display:flex;gap:10px">
+        <select id="periodFilter" onchange="reloadCharts()" style="width:160px">
+            <option value="daily">Last 30 Days (Daily)</option>
+            <option value="monthly" selected>Last 12 Months</option>
+        </select>
+        <select id="daysFilter" onchange="reloadData()" style="width:160px">
+            <option value="7">Last 7 Days</option>
+            <option value="30" selected>Last 30 Days</option>
+            <option value="90">Last 90 Days</option>
+        </select>
+    </div>
+    <span style="font-size:13px;color:var(--text-muted)">Auto-refresh every 60s</span>
+</div>
+
+<!-- Summary KPIs -->
+<div class="stats-grid mb-24" id="kpiGrid">
+    <div class="stat-card success"><div class="stat-icon">📈</div><div><div class="stat-label">Today's Sales</div><div class="stat-value" id="kpiToday">—</div></div></div>
+    <div class="stat-card"><div class="stat-icon">📅</div><div><div class="stat-label">Monthly Revenue</div><div class="stat-value" id="kpiMonth">—</div></div></div>
+    <div class="stat-card info"><div class="stat-icon">🧾</div><div><div class="stat-label">Avg. Bill Value</div><div class="stat-value" id="kpiAvgBill">—</div></div></div>
+    <div class="stat-card warning"><div class="stat-icon">👥</div><div><div class="stat-label">Total Customers</div><div class="stat-value" id="kpiCustomers">—</div></div></div>
+</div>
+
+<div class="grid-2 mb-24">
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">Revenue Over Time</span>
+            <select id="revenueType" onchange="updateRevenueChart()" style="width:100px;font-size:12px">
+                <option value="revenue">Revenue</option>
+                <option value="transactions">Transactions</option>
+            </select>
+        </div>
+        <canvas id="revenueChart" height="220"></canvas>
+    </div>
+    <div class="card">
+        <div class="card-header"><span class="card-title">Payment Methods Breakdown</span></div>
+        <canvas id="paymentChart" height="220"></canvas>
+    </div>
+</div>
+
+<div class="grid-2 mb-24">
+    <div class="card">
+        <div class="card-header"><span class="card-title">Top Products by Revenue</span></div>
+        <canvas id="topProductsChart" height="260"></canvas>
+    </div>
+    <div class="card">
+        <div class="card-header"><span class="card-title">Sales by Category</span></div>
+        <canvas id="categoryChart" height="260"></canvas>
+    </div>
+</div>
+
+<div class="card mb-24">
+    <div class="card-header">
+        <span class="card-title">Profit Analysis (Top 15 Products)</span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th><th>Product</th><th>Revenue</th><th>COGS</th><th>Gross Profit</th><th>Margin %</th>
+                </tr>
+            </thead>
+            <tbody id="profitTable">
+                <tr><td colspan="6" class="text-center text-muted">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="card-title">🤖 AI-Powered Business Insights</span></div>
+    <div id="aiInsightsContainer" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:8px">
+        <div class="empty-state" style="grid-column:span 2"><div class="loading"></div><p style="margin-top:10px">Generating insights...</p></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+Chart.defaults.color = '#9399b8';
+Chart.defaults.borderColor = 'rgba(255,255,255,0.07)';
+
+let revenueData = [];
+let revenueChartObj = null;
+
+async function loadKPIs() {
+    const [summary, todayStats] = await Promise.all([
+        api('/analytics/api/summary'),
+        api('/billing/api/today-stats')
+    ]);
+    document.getElementById('kpiToday').textContent = formatCurrency(summary.today_sales);
+    document.getElementById('kpiMonth').textContent = formatCurrency(summary.month_sales);
+    document.getElementById('kpiAvgBill').textContent = formatCurrency(todayStats.avg_bill_value);
+    document.getElementById('kpiCustomers').textContent = summary.total_customers;
+}
+
+async function loadRevenueChart() {
+    const period = document.getElementById('periodFilter').value;
+    revenueData = await api(`/analytics/api/revenue?period=${period}`);
+    
+    const labels = revenueData.map(d => d.date || d.month);
+    const values = revenueData.map(d => d.revenue);
+    
+    if (revenueChartObj) revenueChartObj.destroy();
+    revenueChartObj = new Chart(document.getElementById('revenueChart'), {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Revenue (₹)',
+                data: values,
+                borderColor: '#4f46e5',
+                backgroundColor: 'rgba(79,70,229,0.12)',
+                fill: true, tension: 0.4,
+                pointRadius: 4, pointBackgroundColor: '#4f46e5',
+                pointHoverRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { display: false }, tooltip: {
+                callbacks: { label: ctx => '₹' + ctx.parsed.y.toLocaleString('en-IN') }
+            }},
+            scales: {
+                x: { ticks: { color: '#9399b8', font: { size: 10 }, maxTicksLimit: 12 }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                y: { ticks: { color: '#9399b8', font: { size: 10 }, callback: v => '₹' + v.toLocaleString('en-IN') }, grid: { color: 'rgba(255,255,255,0.04)' } }
+            }
+        }
+    });
+}
+
+function updateRevenueChart() {
+    const type = document.getElementById('revenueType').value;
+    if (!revenueChartObj || !revenueData.length) return;
+    revenueChartObj.data.datasets[0].data = revenueData.map(d => type === 'revenue' ? d.revenue : d.transactions);
+    revenueChartObj.data.datasets[0].label = type === 'revenue' ? 'Revenue (₹)' : 'Transactions';
+    revenueChartObj.update();
+}
+
+async function loadPaymentChart() {
+    const days = document.getElementById('daysFilter').value;
+    const data = await api(`/analytics/api/payment-breakdown?days=${days}`);
+    const colors = { cash: '#10b981', upi: '#4f46e5', card: '#06b6d4', split: '#f59e0b' };
+    new Chart(document.getElementById('paymentChart'), {
+        type: 'pie',
+        data: {
+            labels: data.map(d => `${d.method.toUpperCase()} (₹${d.total.toLocaleString('en-IN')})`),
+            datasets: [{
+                data: data.map(d => d.total),
+                backgroundColor: data.map(d => colors[d.method] || '#9399b8'),
+                borderWidth: 2, borderColor: '#0d0d14'
+            }]
+        },
+        options: { responsive: true, plugins: { legend: { labels: { color: '#9399b8', font: { size: 11 } } } } }
+    });
+}
+
+async function loadTopProductsChart() {
+    const days = document.getElementById('daysFilter').value;
+    const data = await api(`/analytics/api/top-products?limit=8&days=${days}`);
+    new Chart(document.getElementById('topProductsChart'), {
+        type: 'bar',
+        data: {
+            labels: data.map(d => d.product_name.substring(0, 22)),
+            datasets: [{
+                label: 'Revenue (₹)',
+                data: data.map(d => d.total_revenue),
+                backgroundColor: data.map((_, i) => `hsl(${240 + i * 15}, 70%, ${55 + i * 2}%)`),
+                borderRadius: 4, borderWidth: 0
+            }]
+        },
+        options: {
+            indexAxis: 'y', responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { ticks: { color: '#9399b8', font: { size: 10 }, callback: v => '₹' + v.toLocaleString('en-IN') }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                y: { ticks: { color: '#9399b8', font: { size: 10 } }, grid: { display: false } }
+            }
+        }
+    });
+}
+
+async function loadCategoryChart() {
+    const days = document.getElementById('daysFilter').value;
+    const data = await api(`/analytics/api/category-sales?days=${days}`);
+    const palette = ['#4f46e5','#10b981','#f59e0b','#06b6d4','#ef4444','#8b5cf6','#ec4899'];
+    new Chart(document.getElementById('categoryChart'), {
+        type: 'doughnut',
+        data: {
+            labels: data.map(d => d.category),
+            datasets: [{
+                data: data.map(d => d.revenue),
+                backgroundColor: palette.slice(0, data.length),
+                borderWidth: 2, borderColor: '#0d0d14',
+                hoverOffset: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: { labels: { color: '#9399b8', font: { size: 11 } }, position: 'bottom' },
+                tooltip: { callbacks: { label: ctx => `${ctx.label}: ₹${ctx.parsed.toLocaleString('en-IN')}` } }
+            }
+        }
+    });
+}
+
+async function loadProfitTable() {
+    const days = document.getElementById('daysFilter').value;
+    const data = await api(`/analytics/api/profit-analysis?days=${days}`);
+    const tbody = document.getElementById('profitTable');
+    if (!data.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">No data available</td></tr>';
+        return;
+    }
+    tbody.innerHTML = data.slice(0, 15).map((r, i) => `
+        <tr>
+            <td style="color:var(--text-muted)">${i + 1}</td>
+            <td style="font-weight:500">${r.product_name}</td>
+            <td style="font-family:var(--font-mono)">${formatCurrency(r.revenue)}</td>
+            <td style="font-family:var(--font-mono);color:var(--text-muted)">${formatCurrency(r.cost)}</td>
+            <td style="font-family:var(--font-mono);font-weight:600;color:${r.profit >= 0 ? 'var(--success)' : 'var(--danger)'}">${formatCurrency(r.profit)}</td>
+            <td>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <div style="width:60px;height:6px;background:var(--bg-elevated);border-radius:3px;overflow:hidden">
+                        <div style="width:${Math.min(100, Math.max(0, r.margin_percent))}%;height:100%;background:${r.margin_percent > 30 ? 'var(--success)' : r.margin_percent > 15 ? 'var(--warning)' : 'var(--danger)'};border-radius:3px"></div>
+                    </div>
+                    <span class="${r.margin_percent > 30 ? 'text-success' : r.margin_percent > 15 ? 'text-warning' : 'text-danger'}" style="font-weight:600">${r.margin_percent}%</span>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+async function loadAIInsights() {
+    const insights = await api('/analytics/api/ai-insights');
+    const container = document.getElementById('aiInsightsContainer');
+    if (!insights.length) {
+        container.innerHTML = '<div class="empty-state" style="grid-column:span 2"><p>Not enough sales data yet. Start selling to generate AI insights!</p></div>';
+        return;
+    }
+    container.innerHTML = insights.map(i => `
+        <div class="insight-card ${i.severity}">
+            <div class="insight-icon">${i.icon}</div>
+            <div style="flex:1">
+                <div class="insight-title">${i.title}</div>
+                <div class="insight-msg">${i.message}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function reloadCharts() {
+    await loadRevenueChart();
+}
+
+async function reloadData() {
+    const canvases = ['paymentChart', 'topProductsChart', 'categoryChart'];
+    canvases.forEach(id => {
+        const canvas = document.getElementById(id);
+        const existing = Chart.getChart(canvas);
+        if (existing) existing.destroy();
+    });
+    await Promise.all([loadPaymentChart(), loadTopProductsChart(), loadCategoryChart(), loadProfitTable()]);
+}
+
+// Init all
+async function initAll() {
+    await Promise.all([loadKPIs(), loadRevenueChart(), loadPaymentChart(), loadTopProductsChart(), loadCategoryChart(), loadProfitTable(), loadAIInsights()]);
+}
+
+initAll();
+setInterval(loadKPIs, 60000);
+</script>
+{% endblock %}

@@ -1,0 +1,449 @@
+{% extends "base.html" %}
+{% block title %}POS Billing{% endblock %}
+{% block page_title %}Point of Sale{% endblock %}
+
+{% block content %}
+<div class="billing-layout">
+    <!-- Left: Product search + cart -->
+    <div style="display:flex;flex-direction:column;gap:16px;overflow:hidden">
+        <!-- Controls row -->
+        <div style="display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center">
+            <div class="search-bar" style="position:relative">
+                <input type="text" id="productSearch" placeholder="Search product by name, SKU or scan barcode..." autocomplete="off" oninput="searchProducts(this.value)" onkeydown="handleSearchKey(event)">
+                <div class="product-search-results" id="searchResults" style="display:none"></div>
+            </div>
+            <button class="btn btn-ghost" onclick="openModal('customerModal')">👤 Customer</button>
+            <button class="btn btn-ghost btn-sm" onclick="clearCart()">🗑 Clear</button>
+        </div>
+
+        <!-- Customer display -->
+        <div id="customerDisplay" style="display:none" class="card" style="padding:10px">
+            <div class="flex-between">
+                <div>
+                    <span style="font-size:13px;font-weight:600" id="custName">—</span>
+                    <span style="font-size:12px;color:var(--text-muted);margin-left:10px" id="custPhone">—</span>
+                    <span class="badge badge-accent" id="custPoints" style="margin-left:8px"></span>
+                </div>
+                <button class="btn btn-ghost btn-sm" onclick="clearCustomer()">✕</button>
+            </div>
+        </div>
+
+        <!-- Cart table -->
+        <div class="card" style="flex:1;overflow:hidden;display:flex;flex-direction:column;padding:0">
+            <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+                <span class="card-title">Cart Items</span>
+                <span id="cartCount" class="badge badge-accent">0 items</span>
+            </div>
+            <div style="flex:1;overflow-y:auto;padding:10px" id="cartContainer">
+                <div class="empty-state" id="emptyCart">
+                    <div class="empty-icon">🛒</div>
+                    <p>Search and add products to begin billing</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent bills -->
+        <div class="card" style="max-height:220px;overflow:hidden;display:flex;flex-direction:column;padding:0">
+            <div style="padding:10px 16px;border-bottom:1px solid var(--border)">
+                <span class="card-title">Recent Bills</span>
+            </div>
+            <div style="overflow-y:auto;flex:1">
+                <table>
+                    <thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>Method</th><th>Action</th></tr></thead>
+                    <tbody id="recentBillsTable"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right: Cart summary + payment -->
+    <div class="cart-panel">
+        <div class="cart-header">
+            <div class="card-title">Order Summary</div>
+        </div>
+        <div style="padding:14px;flex:1;overflow-y:auto">
+            <!-- Discount -->
+            <div class="form-group">
+                <label>Discount %</label>
+                <input type="number" id="discountPercent" value="0" min="0" max="100" step="0.5" oninput="updateTotals()">
+            </div>
+            <!-- Loyalty points -->
+            <div class="form-group" id="loyaltyGroup" style="display:none">
+                <label>Use Loyalty Points <span id="availPoints" class="text-muted"></span></label>
+                <input type="number" id="loyaltyPoints" value="0" min="0" oninput="updateTotals()">
+            </div>
+            <!-- Notes -->
+            <div class="form-group">
+                <label>Notes</label>
+                <input type="text" id="billNotes" placeholder="Optional notes...">
+            </div>
+        </div>
+        
+        <div class="cart-summary">
+            <div class="summary-row"><span>Subtotal</span><span id="subtotal">₹0.00</span></div>
+            <div class="summary-row"><span>Discount</span><span id="discountAmt" class="text-danger">-₹0.00</span></div>
+            <div class="summary-row"><span>CGST</span><span id="cgst">₹0.00</span></div>
+            <div class="summary-row"><span>SGST</span><span id="sgst">₹0.00</span></div>
+            <div class="summary-row"><span>Loyalty Disc.</span><span id="loyaltyDisc" class="text-success">-₹0.00</span></div>
+            <div class="summary-row total"><span>Total</span><span id="grandTotal">₹0.00</span></div>
+            
+            <!-- Payment method -->
+            <div style="margin:14px 0">
+                <label style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px">Payment Method</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+                    <button class="btn btn-ghost payment-btn active" data-method="cash" onclick="selectPayment(this)">💵 Cash</button>
+                    <button class="btn btn-ghost payment-btn" data-method="upi" onclick="selectPayment(this)">📱 UPI</button>
+                    <button class="btn btn-ghost payment-btn" data-method="card" onclick="selectPayment(this)">💳 Card</button>
+                    <button class="btn btn-ghost payment-btn" data-method="split" onclick="selectPayment(this)">⚡ Split</button>
+                </div>
+                <div id="splitPayment" style="display:none;margin-top:12px">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Cash</label>
+                            <input type="number" id="splitCash" placeholder="0" min="0" oninput="updateSplit()">
+                        </div>
+                        <div class="form-group">
+                            <label>UPI/Card</label>
+                            <input type="number" id="splitCard" placeholder="0" min="0" oninput="updateSplit()">
+                        </div>
+                    </div>
+                </div>
+                <div id="refInput" style="display:none;margin-top:8px">
+                    <input type="text" id="paymentRef" placeholder="UPI/Card reference number...">
+                </div>
+            </div>
+            
+            <button class="btn btn-success btn-full btn-lg" onclick="processBill()" id="checkoutBtn">
+                ⚡ Process Payment
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Customer Search Modal -->
+<div class="modal-overlay" id="customerModal" style="display:none">
+    <div class="modal-box">
+        <div class="modal-header">
+            <span class="modal-title">Select Customer</span>
+            <button class="modal-close" onclick="closeModal('customerModal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="search-bar mb-16">
+                <input type="text" id="custSearch" placeholder="Search by name or phone..." oninput="searchCustomers(this.value)">
+            </div>
+            <div id="custResults" style="max-height:280px;overflow-y:auto"></div>
+            <hr style="border-color:var(--border);margin:14px 0">
+            <button class="btn btn-ghost btn-full" onclick="openModal('addCustomerModal');closeModal('customerModal')">+ Add New Customer</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add Customer Modal -->
+<div class="modal-overlay" id="addCustomerModal" style="display:none">
+    <div class="modal-box">
+        <div class="modal-header">
+            <span class="modal-title">Add New Customer</span>
+            <button class="modal-close" onclick="closeModal('addCustomerModal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-row">
+                <div class="form-group"><label>Name *</label><input type="text" id="newCustName"></div>
+                <div class="form-group"><label>Phone *</label><input type="tel" id="newCustPhone"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>Email</label><input type="email" id="newCustEmail"></div>
+                <div class="form-group"><label>GST Number</label><input type="text" id="newCustGST"></div>
+            </div>
+            <div class="form-group"><label>Address</label><input type="text" id="newCustAddr"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeModal('addCustomerModal')">Cancel</button>
+            <button class="btn btn-primary" onclick="addCustomer()">Add Customer</button>
+        </div>
+    </div>
+</div>
+
+<!-- Success Modal -->
+<div class="modal-overlay" id="successModal" style="display:none">
+    <div class="modal-box" style="max-width:400px;text-align:center">
+        <div class="modal-body" style="padding:32px">
+            <div style="font-size:60px;margin-bottom:16px">✅</div>
+            <h2 style="font-size:20px;margin-bottom:8px">Bill Created!</h2>
+            <p style="color:var(--text-muted);margin-bottom:6px" id="successBillNo"></p>
+            <p style="font-size:24px;font-weight:700;font-family:var(--font-mono);color:var(--success);margin-bottom:20px" id="successAmount"></p>
+            <div style="display:flex;gap:10px;justify-content:center">
+                <button class="btn btn-primary" id="downloadInvoiceBtn">📄 Download PDF</button>
+                <button class="btn btn-ghost" onclick="closeModal('successModal')">New Bill</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let cart = [];
+let selectedCustomer = null;
+let selectedPaymentMethod = 'cash';
+let lastBillId = null;
+
+// ── Product Search ───────────────────────────────────────
+let searchTimeout;
+function searchProducts(q) {
+    clearTimeout(searchTimeout);
+    const resultsDiv = document.getElementById('searchResults');
+    if (q.length < 2) { resultsDiv.style.display = 'none'; return; }
+    searchTimeout = setTimeout(async () => {
+        const data = await api(`/billing/api/search-product?q=${encodeURIComponent(q)}`);
+        if (!data.length) { resultsDiv.style.display = 'none'; return; }
+        resultsDiv.style.display = 'block';
+        resultsDiv.innerHTML = data.map(p => `
+            <div class="search-result-item" onclick="addToCart(${p.id}, '${p.name.replace(/'/g,"\\'")}', ${p.selling_price}, ${p.stock_quantity}, ${p.tax_rate})">
+                <div>
+                    <div class="result-name">${p.name}</div>
+                    <div class="result-stock text-muted">Stock: ${p.stock_quantity} ${p.unit}</div>
+                </div>
+                <span class="result-price">${formatCurrency(p.selling_price)}</span>
+            </div>
+        `).join('');
+    }, 200);
+}
+
+function handleSearchKey(e) {
+    if (e.key === 'Escape') document.getElementById('searchResults').style.display = 'none';
+}
+
+document.addEventListener('click', e => {
+    if (!e.target.closest('#productSearch') && !e.target.closest('#searchResults'))
+        document.getElementById('searchResults').style.display = 'none';
+});
+
+// ── Cart ─────────────────────────────────────────────────
+function addToCart(id, name, price, stock, taxRate) {
+    document.getElementById('productSearch').value = '';
+    document.getElementById('searchResults').style.display = 'none';
+    
+    const existing = cart.find(i => i.id === id);
+    if (existing) {
+        if (existing.qty >= stock) { showToast('Insufficient stock!', 'error'); return; }
+        existing.qty++;
+    } else {
+        cart.push({ id, name, price, stock, taxRate, qty: 1, discount: 0 });
+    }
+    renderCart();
+    updateTotals();
+}
+
+function renderCart() {
+    const container = document.getElementById('cartContainer');
+    const emptyCart = document.getElementById('emptyCart');
+    document.getElementById('cartCount').textContent = cart.reduce((a,i) => a+i.qty, 0) + ' items';
+    
+    if (!cart.length) {
+        container.innerHTML = '<div class="empty-state" id="emptyCart"><div class="empty-icon">🛒</div><p>Search and add products to begin billing</p></div>';
+        return;
+    }
+    
+    container.innerHTML = cart.map((item, idx) => `
+        <div class="cart-item">
+            <div>
+                <div class="cart-item-name">${item.name}</div>
+                <div class="cart-item-price">${formatCurrency(item.price)} × ${item.qty} = ${formatCurrency(item.price * item.qty)}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px">
+                <input type="number" value="${item.discount}" min="0" max="100" step="1" style="width:56px;font-size:11px;padding:4px 6px;text-align:center" placeholder="%" onchange="setDiscount(${idx},this.value)" title="Discount %">
+                <span style="font-size:10px;color:var(--text-muted)">%</span>
+            </div>
+            <div class="cart-qty">
+                <button class="qty-btn" onclick="changeQty(${idx},-1)">−</button>
+                <span style="font-family:var(--font-mono);font-size:13px;min-width:24px;text-align:center">${item.qty}</span>
+                <button class="qty-btn" onclick="changeQty(${idx},1)">+</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="removeItem(${idx})" style="padding:4px 8px;color:var(--danger)">✕</button>
+        </div>
+    `).join('');
+}
+
+function changeQty(idx, delta) {
+    cart[idx].qty += delta;
+    if (cart[idx].qty <= 0) cart.splice(idx, 1);
+    else if (cart[idx].qty > cart[idx].stock) { cart[idx].qty = cart[idx].stock; showToast('Max stock reached', 'warning'); }
+    renderCart(); updateTotals();
+}
+
+function removeItem(idx) { cart.splice(idx, 1); renderCart(); updateTotals(); }
+function clearCart() { cart = []; selectedCustomer = null; document.getElementById('customerDisplay').style.display = 'none'; renderCart(); updateTotals(); }
+function setDiscount(idx, v) { cart[idx].discount = parseFloat(v) || 0; updateTotals(); }
+
+// ── Totals ───────────────────────────────────────────────
+function updateTotals() {
+    let subtotal = 0, totalCGST = 0, totalSGST = 0;
+    const discountPct = parseFloat(document.getElementById('discountPercent').value) || 0;
+    
+    cart.forEach(item => {
+        const itemDisc = item.discount || 0;
+        const base = item.price * item.qty * (1 - itemDisc/100);
+        const cgst = base * (item.taxRate/2) / 100;
+        const sgst = base * (item.taxRate/2) / 100;
+        subtotal += base;
+        totalCGST += cgst;
+        totalSGST += sgst;
+    });
+    
+    const discAmt = subtotal * discountPct / 100;
+    const loyaltyPts = parseFloat(document.getElementById('loyaltyPoints').value) || 0;
+    const loyaltyDisc = loyaltyPts * 0.5;
+    const grand = subtotal - discAmt + totalCGST + totalSGST - loyaltyDisc;
+    
+    document.getElementById('subtotal').textContent = formatCurrency(subtotal);
+    document.getElementById('discountAmt').textContent = '-' + formatCurrency(discAmt);
+    document.getElementById('cgst').textContent = formatCurrency(totalCGST);
+    document.getElementById('sgst').textContent = formatCurrency(totalSGST);
+    document.getElementById('loyaltyDisc').textContent = '-' + formatCurrency(loyaltyDisc);
+    document.getElementById('grandTotal').textContent = formatCurrency(grand);
+}
+
+// ── Payment ──────────────────────────────────────────────
+function selectPayment(btn) {
+    document.querySelectorAll('.payment-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedPaymentMethod = btn.dataset.method;
+    document.getElementById('splitPayment').style.display = selectedPaymentMethod === 'split' ? 'block' : 'none';
+    document.getElementById('refInput').style.display = ['upi','card'].includes(selectedPaymentMethod) ? 'block' : 'none';
+}
+
+function updateSplit() {
+    const cash = parseFloat(document.getElementById('splitCash').value) || 0;
+    const card = parseFloat(document.getElementById('splitCard').value) || 0;
+}
+
+// ── Customer ─────────────────────────────────────────────
+function selectCustomer(customer) {
+    selectedCustomer = customer;
+    document.getElementById('customerDisplay').style.display = 'block';
+    document.getElementById('custName').textContent = customer.name;
+    document.getElementById('custPhone').textContent = customer.phone;
+    document.getElementById('custPoints').textContent = `${customer.loyalty_points} pts`;
+    
+    // Show loyalty input
+    document.getElementById('loyaltyGroup').style.display = 'block';
+    document.getElementById('availPoints').textContent = `(${customer.loyalty_points} available)`;
+    document.getElementById('loyaltyPoints').max = customer.loyalty_points;
+    
+    closeModal('customerModal');
+}
+
+function clearCustomer() {
+    selectedCustomer = null;
+    document.getElementById('customerDisplay').style.display = 'none';
+    document.getElementById('loyaltyGroup').style.display = 'none';
+    document.getElementById('loyaltyPoints').value = 0;
+    updateTotals();
+}
+
+async function searchCustomers(q) {
+    const res = await api(`/customers/api/customers?search=${encodeURIComponent(q)}`);
+    const container = document.getElementById('custResults');
+    const customers = res.customers || res;
+    if (!customers.length) {
+        container.innerHTML = '<div class="empty-state"><p>No customers found</p></div>';
+        return;
+    }
+    container.innerHTML = customers.map(c => `
+        <div class="search-result-item" onclick='selectCustomer(${JSON.stringify(c)})'>
+            <div>
+                <div class="result-name">${c.name}</div>
+                <div class="result-stock text-muted">${c.phone}</div>
+            </div>
+            <span class="badge badge-${c.customer_type === 'vip' ? 'warning' : c.customer_type === 'premium' ? 'info' : 'accent'}">${c.customer_type}</span>
+        </div>
+    `).join('');
+}
+
+async function addCustomer() {
+    const customer = {
+        name: document.getElementById('newCustName').value,
+        phone: document.getElementById('newCustPhone').value,
+        email: document.getElementById('newCustEmail').value,
+        gst_number: document.getElementById('newCustGST').value,
+        address: document.getElementById('newCustAddr').value
+    };
+    if (!customer.name || !customer.phone) { showToast('Name and phone required', 'error'); return; }
+    const res = await api('/customers/api/customers', { method: 'POST', body: JSON.stringify(customer) });
+    if (res.success) {
+        selectCustomer(res.customer);
+        closeModal('addCustomerModal');
+        showToast('Customer added!');
+    }
+}
+
+// ── Process Bill ─────────────────────────────────────────
+async function processBill() {
+    if (!cart.length) { showToast('Add items to cart!', 'error'); return; }
+    
+    const grandTotal = parseFloat(document.getElementById('grandTotal').textContent.replace(/[^0-9.]/g,''));
+    let payments = [];
+    
+    if (selectedPaymentMethod === 'split') {
+        const cash = parseFloat(document.getElementById('splitCash').value) || 0;
+        const card = parseFloat(document.getElementById('splitCard').value) || 0;
+        if (Math.abs(cash + card - grandTotal) > 0.01) { showToast('Split amounts must equal total!', 'error'); return; }
+        if (cash > 0) payments.push({ method: 'cash', amount: cash });
+        if (card > 0) payments.push({ method: 'card', amount: card, reference: document.getElementById('paymentRef').value });
+    } else {
+        payments.push({ method: selectedPaymentMethod, amount: grandTotal, reference: document.getElementById('paymentRef').value });
+    }
+    
+    const billData = {
+        customer_id: selectedCustomer?.id || null,
+        items: cart.map(i => ({ product_id: i.id, quantity: i.qty, unit_price: i.price, discount_percent: i.discount || 0 })),
+        payments,
+        discount_percent: parseFloat(document.getElementById('discountPercent').value) || 0,
+        loyalty_points_used: parseFloat(document.getElementById('loyaltyPoints').value) || 0,
+        notes: document.getElementById('billNotes').value
+    };
+    
+    const btn = document.getElementById('checkoutBtn');
+    btn.disabled = true; btn.textContent = 'Processing...';
+    
+    try {
+        const res = await api('/billing/api/create', { method: 'POST', body: JSON.stringify(billData) });
+        lastBillId = res.bill_id;
+        document.getElementById('successBillNo').textContent = 'Invoice #' + res.bill.bill_number;
+        document.getElementById('successAmount').textContent = formatCurrency(res.bill.grand_total);
+        document.getElementById('downloadInvoiceBtn').onclick = () => window.open(`/billing/api/bills/${lastBillId}/pdf`);
+        openModal('successModal');
+        clearCart();
+        loadRecentBills();
+        showToast('Bill created successfully!');
+    } catch(e) {}
+    finally { btn.disabled = false; btn.textContent = '⚡ Process Payment'; }
+}
+
+// ── Recent Bills ─────────────────────────────────────────
+async function loadRecentBills() {
+    const data = await api('/billing/api/bills?per_page=6');
+    const tbody = document.getElementById('recentBillsTable');
+    tbody.innerHTML = data.bills.map(b => `
+        <tr>
+            <td style="font-family:var(--font-mono);font-size:11px">${b.bill_number}</td>
+            <td style="font-size:12px">${b.customer_name}</td>
+            <td style="font-family:var(--font-mono);font-size:12px;font-weight:600">${formatCurrency(b.grand_total)}</td>
+            <td style="font-size:11px">${b.payments[0]?.payment_method?.toUpperCase() || '—'}</td>
+            <td><button class="btn btn-ghost btn-sm" onclick="window.open('/billing/api/bills/${b.id}/pdf')">PDF</button></td>
+        </tr>
+    `).join('');
+}
+
+// Init
+loadRecentBills();
+document.getElementById('discountPercent').addEventListener('input', updateTotals);
+// Initialize customer search with blank to show all
+document.getElementById('custSearch').addEventListener('focus', function() { if (!this.value) searchCustomers(''); });
+</script>
+<style>
+.payment-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+.billing-layout { display: grid; grid-template-columns: 1fr 360px; gap: 20px; }
+@media (max-width: 900px) { .billing-layout { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}

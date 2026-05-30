@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block page_title %}Customer Management{% endblock %}
+
+{% block content %}
+<div class="flex-between mb-24">
+    <div class="search-bar" style="width:300px">
+        <input type="text" id="searchInput" placeholder="Search by name, phone or email..." oninput="loadCustomers()">
+    </div>
+    <button class="btn btn-primary" onclick="openAddModal()">+ Add Customer</button>
+</div>
+
+<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
+    <div class="stat-card"><div class="stat-icon">👥</div><div><div class="stat-label">Total Customers</div><div class="stat-value" id="statTotal">—</div></div></div>
+    <div class="stat-card warning"><div class="stat-icon">⭐</div><div><div class="stat-label">VIP Customers</div><div class="stat-value" id="statVip">—</div></div></div>
+    <div class="stat-card info"><div class="stat-icon">💎</div><div><div class="stat-label">Premium</div><div class="stat-value" id="statPremium">—</div></div></div>
+    <div class="stat-card success"><div class="stat-icon">🏆</div><div><div class="stat-label">Loyalty Points Issued</div><div class="stat-value" id="statPoints">—</div></div></div>
+</div>
+
+<div class="card p-0">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Customer</th><th>Phone</th><th>Email</th>
+                    <th>Type</th><th>Loyalty Points</th><th>Total Spent</th>
+                    <th>Visits</th><th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="customersTable">
+                <tr><td colspan="8" class="text-center text-muted">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;justify-content:space-between">
+        <span id="paginationInfo" style="font-size:12px;color:var(--text-muted)"></span>
+        <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost btn-sm" id="prevBtn" onclick="changePage(-1)">← Prev</button>
+            <button class="btn btn-ghost btn-sm" id="nextBtn" onclick="changePage(1)">Next →</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Customer Modal -->
+<div class="modal-overlay" id="customerModal" style="display:none">
+    <div class="modal-box">
+        <div class="modal-header">
+            <span class="modal-title" id="custModalTitle">Add Customer</span>
+            <button class="modal-close" onclick="closeModal('customerModal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="editCustId">
+            <div class="form-row">
+                <div class="form-group"><label>Full Name *</label><input type="text" id="custName"></div>
+                <div class="form-group"><label>Phone *</label><input type="tel" id="custPhone"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>Email</label><input type="email" id="custEmail"></div>
+                <div class="form-group"><label>GST Number</label><input type="text" id="custGST"></div>
+            </div>
+            <div class="form-group"><label>Address</label><textarea id="custAddress" rows="2" style="resize:vertical"></textarea></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeModal('customerModal')">Cancel</button>
+            <button class="btn btn-primary" onclick="saveCustomer()">Save Customer</button>
+        </div>
+    </div>
+</div>
+
+<!-- Purchase History Modal -->
+<div class="modal-overlay" id="historyModal" style="display:none">
+    <div class="modal-box" style="max-width:700px">
+        <div class="modal-header">
+            <span class="modal-title" id="historyTitle">Purchase History</span>
+            <button class="modal-close" onclick="closeModal('historyModal')">✕</button>
+        </div>
+        <div class="modal-body" style="padding:0">
+            <div class="table-wrap" style="max-height:400px;overflow-y:auto">
+                <table>
+                    <thead><tr><th>Invoice</th><th>Date</th><th>Items</th><th>Amount</th><th>Payment</th><th>PDF</th></tr></thead>
+                    <tbody id="historyTable"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentPage = 1;
+let totalPages = 1;
+
+async function loadCustomers() {
+    const search = document.getElementById('searchInput').value;
+    const params = new URLSearchParams({ page: currentPage, search });
+    const data = await api(`/customers/api/customers?${params}`);
+    
+    const customers = data.customers || [];
+    totalPages = Math.ceil((data.total || customers.length) / 20);
+    
+    const typeBadge = { vip: 'warning', premium: 'info', regular: 'accent' };
+    const tbody = document.getElementById('customersTable');
+    
+    if (!customers.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center empty-state"><div class="empty-icon">👥</div><p>No customers found</p></td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = customers.map(c => `
+        <tr>
+            <td>
+                <div style="font-weight:600">${c.name}</div>
+            </td>
+            <td style="font-family:var(--font-mono);font-size:12px">${c.phone || '—'}</td>
+            <td style="font-size:12px;color:var(--text-muted)">${c.email || '—'}</td>
+            <td><span class="badge badge-${typeBadge[c.customer_type] || 'accent'}">${c.customer_type}</span></td>
+            <td>
+                <span style="font-weight:600;color:var(--success)">${c.loyalty_points?.toFixed(0) || 0}</span>
+                <span style="font-size:11px;color:var(--text-muted);margin-left:4px">pts</span>
+            </td>
+            <td style="font-family:var(--font-mono);font-weight:600">${formatCurrency(c.total_spent)}</td>
+            <td style="text-align:center">${c.visit_count || 0}</td>
+            <td>
+                <div style="display:flex;gap:6px">
+                    <button class="btn btn-ghost btn-sm" onclick='editCustomer(${JSON.stringify(c).replace(/"/g,"&quot;")})'>✏</button>
+                    <button class="btn btn-ghost btn-sm" onclick="viewHistory(${c.id}, '${c.name.replace(/'/g,"\\'")}')">📋</button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+    
+    document.getElementById('paginationInfo').textContent = `${data.total || customers.length} customers`;
+    document.getElementById('prevBtn').disabled = currentPage <= 1;
+    document.getElementById('nextBtn').disabled = currentPage >= totalPages;
+    
+    // Update stats
+    document.getElementById('statTotal').textContent = data.total || customers.length;
+    document.getElementById('statVip').textContent = customers.filter(c => c.customer_type === 'vip').length;
+    document.getElementById('statPremium').textContent = customers.filter(c => c.customer_type === 'premium').length;
+    const totalPoints = customers.reduce((a, c) => a + (c.loyalty_points || 0), 0);
+    document.getElementById('statPoints').textContent = totalPoints.toFixed(0);
+}
+
+function changePage(delta) {
+    currentPage = Math.max(1, Math.min(totalPages, currentPage + delta));
+    loadCustomers();
+}
+
+function openAddModal() {
+    document.getElementById('custModalTitle').textContent = 'Add Customer';
+    document.getElementById('editCustId').value = '';
+    ['custName','custPhone','custEmail','custGST','custAddress'].forEach(id => document.getElementById(id).value = '');
+    openModal('customerModal');
+}
+
+function editCustomer(c) {
+    document.getElementById('custModalTitle').textContent = 'Edit Customer';
+    document.getElementById('editCustId').value = c.id;
+    document.getElementById('custName').value = c.name;
+    document.getElementById('custPhone').value = c.phone || '';
+    document.getElementById('custEmail').value = c.email || '';
+    document.getElementById('custGST').value = c.gst_number || '';
+    document.getElementById('custAddress').value = c.address || '';
+    openModal('customerModal');
+}
+
+async function saveCustomer() {
+    const data = {
+        name: document.getElementById('custName').value,
+        phone: document.getElementById('custPhone').value,
+        email: document.getElementById('custEmail').value,
+        gst_number: document.getElementById('custGST').value,
+        address: document.getElementById('custAddress').value
+    };
+    if (!data.name || !data.phone) { showToast('Name and phone are required', 'error'); return; }
+    
+    const id = document.getElementById('editCustId').value;
+    const url = id ? `/customers/api/customers/${id}` : '/customers/api/customers';
+    const method = id ? 'PUT' : 'POST';
+    
+    const res = await api(url, { method, body: JSON.stringify(data) });
+    if (res.success) {
+        showToast(id ? 'Customer updated!' : 'Customer added!');
+        closeModal('customerModal');
+        loadCustomers();
+    }
+}
+
+async function viewHistory(id, name) {
+    document.getElementById('historyTitle').textContent = `Purchase History — ${name}`;
+    openModal('historyModal');
+    const bills = await api(`/customers/api/customers/${id}/history`);
+    const tbody = document.getElementById('historyTable');
+    if (!bills.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">No purchase history</td></tr>';
+        return;
+    }
+    tbody.innerHTML = bills.map(b => `
+        <tr>
+            <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-accent)">${b.bill_number}</td>
+            <td style="font-size:12px">${new Date(b.created_at).toLocaleDateString('en-IN')}</td>
+            <td style="font-size:12px">${b.items.length} items</td>
+            <td style="font-family:var(--font-mono);font-weight:600">${formatCurrency(b.grand_total)}</td>
+            <td style="font-size:12px">${b.payments.map(p=>p.payment_method).join(', ')}</td>
+            <td><button class="btn btn-ghost btn-sm" onclick="window.open('/billing/api/bills/${b.id}/pdf')">PDF</button></td>
+        </tr>
+    `).join('');
+}
+
+loadCustomers();
+</script>
+{% endblock %}

@@ -1,0 +1,278 @@
+{% extends "base.html" %}
+{% block title %}Suppliers{% endblock %}
+{% block page_title %}Supplier & Purchase Management{% endblock %}
+
+{% block content %}
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+    <!-- Suppliers -->
+    <div>
+        <div class="flex-between mb-16">
+            <h3 style="font-size:15px;font-weight:600">Suppliers</h3>
+            <button class="btn btn-primary btn-sm" onclick="openModal('addSupplierModal')">+ Add Supplier</button>
+        </div>
+        <div class="card p-0">
+            <div id="supplierList" style="max-height:420px;overflow-y:auto"></div>
+        </div>
+    </div>
+    
+    <!-- Purchase Orders -->
+    <div>
+        <div class="flex-between mb-16">
+            <h3 style="font-size:15px;font-weight:600">Purchase Orders</h3>
+            <button class="btn btn-primary btn-sm" onclick="openModal('addPOModal')">+ Create PO</button>
+        </div>
+        <div class="card p-0">
+            <div class="table-wrap" style="max-height:420px;overflow-y:auto">
+                <table>
+                    <thead><tr><th>PO #</th><th>Supplier</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody id="poTable"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Supplier Modal -->
+<div class="modal-overlay" id="addSupplierModal" style="display:none">
+    <div class="modal-box">
+        <div class="modal-header">
+            <span class="modal-title">Add Supplier</span>
+            <button class="modal-close" onclick="closeModal('addSupplierModal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-row">
+                <div class="form-group"><label>Company Name *</label><input type="text" id="supName"></div>
+                <div class="form-group"><label>Contact Person</label><input type="text" id="supContact"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>Email</label><input type="email" id="supEmail"></div>
+                <div class="form-group"><label>Phone</label><input type="tel" id="supPhone"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>GST Number</label><input type="text" id="supGST"></div>
+                <div class="form-group"><label>Payment Terms</label>
+                    <select id="supTerms">
+                        <option value="net30">Net 30</option>
+                        <option value="net15">Net 15</option>
+                        <option value="immediate">Immediate</option>
+                        <option value="net60">Net 60</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group"><label>Address</label><textarea id="supAddress" rows="2" style="resize:vertical"></textarea></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeModal('addSupplierModal')">Cancel</button>
+            <button class="btn btn-primary" onclick="saveSupplier()">Save Supplier</button>
+        </div>
+    </div>
+</div>
+
+<!-- Create PO Modal -->
+<div class="modal-overlay" id="addPOModal" style="display:none">
+    <div class="modal-box" style="max-width:680px">
+        <div class="modal-header">
+            <span class="modal-title">Create Purchase Order</span>
+            <button class="modal-close" onclick="closeModal('addPOModal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-row">
+                <div class="form-group"><label>Supplier *</label>
+                    <select id="poSupplier"></select>
+                </div>
+                <div class="form-group"><label>Expected Date</label><input type="date" id="poDate"></div>
+            </div>
+            <div class="form-group"><label>Notes</label><input type="text" id="poNotes" placeholder="Optional notes..."></div>
+            
+            <div class="flex-between mb-16" style="margin-top:16px">
+                <span style="font-size:13px;font-weight:600">Items</span>
+                <button class="btn btn-ghost btn-sm" onclick="addPOItem()">+ Add Item</button>
+            </div>
+            <div id="poItems">
+                <div class="po-item" style="display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;margin-bottom:8px;align-items:end">
+                    <div class="form-group" style="margin:0"><label>Product</label><select class="po-product" onchange="fillPrice(this)"></select></div>
+                    <div class="form-group" style="margin:0"><label>Qty</label><input type="number" class="po-qty" min="1" value="1" oninput="calcPOTotal()"></div>
+                    <div class="form-group" style="margin:0"><label>Unit Price</label><input type="number" class="po-price" step="0.01" oninput="calcPOTotal()"></div>
+                    <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="this.closest('.po-item').remove();calcPOTotal()">✕</button>
+                </div>
+            </div>
+            <div style="text-align:right;margin-top:8px;font-size:14px;font-weight:600">
+                Total: <span id="poTotal" style="color:var(--success)">₹0.00</span>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeModal('addPOModal')">Cancel</button>
+            <button class="btn btn-primary" onclick="savePO()">Create Purchase Order</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let allSuppliers = [];
+let allProducts = [];
+
+async function loadData() {
+    [allSuppliers, allProducts] = await Promise.all([
+        api('/suppliers/api/suppliers'),
+        api('/inventory/api/products?per_page=500').then(d => d.products)
+    ]);
+    renderSuppliers();
+    loadPOs();
+    populateSupplierDropdown();
+    populateProductDropdowns();
+}
+
+function renderSuppliers() {
+    const container = document.getElementById('supplierList');
+    if (!allSuppliers.length) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-icon">🏭</div><p>No suppliers added yet</p></div>';
+        return;
+    }
+    container.innerHTML = allSuppliers.map(s => `
+        <div style="padding:14px 16px;border-bottom:1px solid var(--border)">
+            <div class="flex-between">
+                <div>
+                    <div style="font-weight:600">${s.name}</div>
+                    <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${s.contact_person || ''} ${s.phone ? '• ' + s.phone : ''}</div>
+                    ${s.email ? `<div style="font-size:11px;color:var(--text-muted)">${s.email}</div>` : ''}
+                    ${s.gst_number ? `<span class="badge badge-accent" style="margin-top:4px">GST: ${s.gst_number}</span>` : ''}
+                </div>
+                <div style="text-align:right">
+                    <span class="badge badge-success">${s.payment_terms || 'net30'}</span>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function loadPOs() {
+    const orders = await api('/suppliers/api/purchase-orders');
+    const tbody = document.getElementById('poTable');
+    const statusBadge = { pending: 'warning', received: 'success', cancelled: 'danger' };
+    
+    if (!orders.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">No purchase orders</td></tr>';
+        return;
+    }
+    tbody.innerHTML = orders.map(o => `
+        <tr>
+            <td style="font-family:var(--font-mono);font-size:11px">${o.po_number}</td>
+            <td style="font-size:12px">${o.supplier_name || '—'}</td>
+            <td style="font-family:var(--font-mono);font-weight:600">${formatCurrency(o.total_amount)}</td>
+            <td><span class="badge badge-${statusBadge[o.status] || 'info'}">${o.status}</span></td>
+            <td>
+                ${o.status === 'pending' ? `<button class="btn btn-success btn-sm" onclick="receivePO(${o.id})">Receive</button>` : ''}
+            </td>
+        </tr>
+    `).join('');
+}
+
+function populateSupplierDropdown() {
+    const sel = document.getElementById('poSupplier');
+    sel.innerHTML = '<option value="">Select supplier</option>' + allSuppliers.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+}
+
+function populateProductDropdowns() {
+    const selects = document.querySelectorAll('.po-product');
+    const opts = '<option value="">Select product</option>' + allProducts.map(p => `<option value="${p.id}" data-price="${p.purchase_price}">${p.name}</option>`).join('');
+    selects.forEach(sel => sel.innerHTML = opts);
+}
+
+function addPOItem() {
+    const div = document.createElement('div');
+    div.className = 'po-item';
+    div.style.cssText = 'display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;margin-bottom:8px;align-items:end';
+    const opts = '<option value="">Select product</option>' + allProducts.map(p => `<option value="${p.id}" data-price="${p.purchase_price}">${p.name}</option>`).join('');
+    div.innerHTML = `
+        <div class="form-group" style="margin:0"><select class="po-product" onchange="fillPrice(this)">${opts}</select></div>
+        <div class="form-group" style="margin:0"><input type="number" class="po-qty" min="1" value="1" oninput="calcPOTotal()"></div>
+        <div class="form-group" style="margin:0"><input type="number" class="po-price" step="0.01" oninput="calcPOTotal()"></div>
+        <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="this.closest('.po-item').remove();calcPOTotal()">✕</button>
+    `;
+    document.getElementById('poItems').appendChild(div);
+}
+
+function fillPrice(sel) {
+    const opt = sel.options[sel.selectedIndex];
+    const price = opt.getAttribute('data-price');
+    const row = sel.closest('.po-item');
+    row.querySelector('.po-price').value = price || '';
+    calcPOTotal();
+}
+
+function calcPOTotal() {
+    let total = 0;
+    document.querySelectorAll('.po-item').forEach(row => {
+        const qty = parseFloat(row.querySelector('.po-qty').value) || 0;
+        const price = parseFloat(row.querySelector('.po-price').value) || 0;
+        total += qty * price;
+    });
+    document.getElementById('poTotal').textContent = formatCurrency(total);
+}
+
+async function saveSupplier() {
+    const data = {
+        name: document.getElementById('supName').value,
+        contact_person: document.getElementById('supContact').value,
+        email: document.getElementById('supEmail').value,
+        phone: document.getElementById('supPhone').value,
+        gst_number: document.getElementById('supGST').value,
+        payment_terms: document.getElementById('supTerms').value,
+        address: document.getElementById('supAddress').value
+    };
+    if (!data.name) { showToast('Supplier name required', 'error'); return; }
+    const res = await api('/suppliers/api/suppliers', { method: 'POST', body: JSON.stringify(data) });
+    if (res.success) {
+        showToast('Supplier added!');
+        closeModal('addSupplierModal');
+        loadData();
+    }
+}
+
+async function savePO() {
+    const supplierId = document.getElementById('poSupplier').value;
+    if (!supplierId) { showToast('Select a supplier', 'error'); return; }
+    
+    const items = [];
+    let valid = true;
+    document.querySelectorAll('.po-item').forEach(row => {
+        const productId = row.querySelector('.po-product').value;
+        const qty = parseInt(row.querySelector('.po-qty').value);
+        const price = parseFloat(row.querySelector('.po-price').value);
+        if (productId && qty > 0 && price > 0) {
+            items.push({ product_id: parseInt(productId), quantity: qty, unit_price: price });
+        } else if (productId) { valid = false; }
+    });
+    
+    if (!valid) { showToast('Fill in all item details', 'error'); return; }
+    if (!items.length) { showToast('Add at least one item', 'error'); return; }
+    
+    const data = {
+        supplier_id: parseInt(supplierId),
+        items,
+        notes: document.getElementById('poNotes').value,
+        expected_date: document.getElementById('poDate').value || null
+    };
+    
+    const res = await api('/suppliers/api/purchase-orders', { method: 'POST', body: JSON.stringify(data) });
+    if (res.success) {
+        showToast('Purchase Order created!');
+        closeModal('addPOModal');
+        loadPOs();
+    }
+}
+
+async function receivePO(id) {
+    if (!confirm('Mark this purchase order as received? This will update stock levels.')) return;
+    const res = await api(`/suppliers/api/purchase-orders/${id}/receive`, { method: 'POST' });
+    if (res.success) {
+        showToast('Stock updated from PO!');
+        loadPOs();
+    }
+}
+
+loadData();
+</script>
+{% endblock %}

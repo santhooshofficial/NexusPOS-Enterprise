@@ -1,0 +1,321 @@
+{% extends "base.html" %}
+{% block title %}Inventory{% endblock %}
+{% block page_title %}Inventory Management{% endblock %}
+
+{% block content %}
+<div class="flex-between mb-24">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <div class="search-bar" style="position:relative;width:280px">
+            <input type="text" id="searchInput" placeholder="Search products..." oninput="loadProducts()">
+        </div>
+        <select id="categoryFilter" onchange="loadProducts()" style="width:160px">
+            <option value="">All Categories</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="lowStockFilter" onchange="loadProducts()"> Low Stock Only
+        </label>
+    </div>
+    <div style="display:flex;gap:10px">
+        <button class="btn btn-ghost" onclick="exportInventory()">⬇ Export</button>
+        <button class="btn btn-primary" onclick="openModal('addProductModal')">+ Add Product</button>
+    </div>
+</div>
+
+<!-- Stats row -->
+<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px" id="invStats">
+    <div class="stat-card"><div class="stat-icon">📦</div><div><div class="stat-label">Total Products</div><div class="stat-value" id="statTotal">—</div></div></div>
+    <div class="stat-card warning"><div class="stat-icon">⚠️</div><div><div class="stat-label">Low Stock</div><div class="stat-value" id="statLow">—</div></div></div>
+    <div class="stat-card success"><div class="stat-icon">💰</div><div><div class="stat-label">Inventory Value</div><div class="stat-value" id="statValue">—</div></div></div>
+    <div class="stat-card danger"><div class="stat-icon">🗓</div><div><div class="stat-label">Expiring Soon</div><div class="stat-value" id="statExpiry">—</div></div></div>
+</div>
+
+<div class="card p-0">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>SKU</th>
+                    <th>Product Name</th>
+                    <th>Category</th>
+                    <th>Selling Price</th>
+                    <th>Purchase Price</th>
+                    <th>Stock</th>
+                    <th>Tax %</th>
+                    <th>Margin</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="productTable">
+                <tr><td colspan="10" class="text-center text-muted">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+        <span id="paginationInfo" style="font-size:12px;color:var(--text-muted)"></span>
+        <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost btn-sm" id="prevBtn" onclick="changePage(-1)">← Prev</button>
+            <button class="btn btn-ghost btn-sm" id="nextBtn" onclick="changePage(1)">Next →</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Product Modal -->
+<div class="modal-overlay" id="addProductModal" style="display:none">
+    <div class="modal-box" style="max-width:680px">
+        <div class="modal-header">
+            <span class="modal-title" id="productModalTitle">Add Product</span>
+            <button class="modal-close" onclick="closeModal('addProductModal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="editProductId">
+            <div class="form-row">
+                <div class="form-group"><label>Product Name *</label><input type="text" id="pName"></div>
+                <div class="form-group"><label>SKU</label><input type="text" id="pSku"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>Barcode</label><input type="text" id="pBarcode"></div>
+                <div class="form-group"><label>Category</label>
+                    <select id="pCategory">
+                        <option value="">Select category</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>Purchase Price *</label><input type="number" id="pPurchasePrice" step="0.01"></div>
+                <div class="form-group"><label>Selling Price *</label><input type="number" id="pSellingPrice" step="0.01"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>MRP</label><input type="number" id="pMrp" step="0.01"></div>
+                <div class="form-group"><label>Tax Rate %</label>
+                    <select id="pTax">
+                        <option value="0">0% (Exempt)</option>
+                        <option value="5">5% GST</option>
+                        <option value="12">12% GST</option>
+                        <option value="18" selected>18% GST</option>
+                        <option value="28">28% GST</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>Stock Quantity *</label><input type="number" id="pStock" min="0"></div>
+                <div class="form-group"><label>Min Stock Level</label><input type="number" id="pMinStock" min="0" value="10"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>Unit</label>
+                    <select id="pUnit">
+                        <option value="piece">Piece</option>
+                        <option value="kg">Kilogram</option>
+                        <option value="g">Gram</option>
+                        <option value="liter">Liter</option>
+                        <option value="ml">Milliliter</option>
+                        <option value="pack">Pack</option>
+                        <option value="box">Box</option>
+                        <option value="bottle">Bottle</option>
+                        <option value="ream">Ream</option>
+                    </select>
+                </div>
+                <div class="form-group"><label>Expiry Date</label><input type="date" id="pExpiry"></div>
+            </div>
+            <div class="form-group"><label>Description</label><textarea id="pDesc" rows="2" style="resize:vertical"></textarea></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeModal('addProductModal')">Cancel</button>
+            <button class="btn btn-primary" onclick="saveProduct()">Save Product</button>
+        </div>
+    </div>
+</div>
+
+<!-- Stock Adjustment Modal -->
+<div class="modal-overlay" id="stockModal" style="display:none">
+    <div class="modal-box" style="max-width:380px">
+        <div class="modal-header">
+            <span class="modal-title">Adjust Stock</span>
+            <button class="modal-close" onclick="closeModal('stockModal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <p id="stockProductName" style="font-weight:600;margin-bottom:16px"></p>
+            <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px">Current Stock: <strong id="currentStock"></strong></p>
+            <div class="form-group">
+                <label>Adjustment (use negative to reduce)</label>
+                <input type="number" id="stockAdj" placeholder="e.g., 50 or -5">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeModal('stockModal')">Cancel</button>
+            <button class="btn btn-primary" onclick="updateStock()">Update Stock</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentPage = 1;
+let totalPages = 1;
+let editProductId = null;
+let stockProductId = null;
+
+async function loadCategories() {
+    const cats = await api('/inventory/api/categories');
+    const opts = cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    document.getElementById('categoryFilter').innerHTML = '<option value="">All Categories</option>' + opts;
+    document.getElementById('pCategory').innerHTML = '<option value="">Select category</option>' + opts;
+}
+
+async function loadProducts() {
+    const search = document.getElementById('searchInput').value;
+    const cat = document.getElementById('categoryFilter').value;
+    const lowStock = document.getElementById('lowStockFilter').checked;
+    
+    const params = new URLSearchParams({ page: currentPage, per_page: 20, search, low_stock: lowStock });
+    if (cat) params.set('category_id', cat);
+    
+    const data = await api(`/inventory/api/products?${params}`);
+    totalPages = data.pages;
+    
+    const tbody = document.getElementById('productTable');
+    if (!data.products.length) {
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center empty-state"><div class="empty-icon">📦</div><p>No products found</p></td></tr>';
+    } else {
+        tbody.innerHTML = data.products.map(p => {
+            const stockBadge = p.is_low_stock ? 'badge-danger' : p.stock_quantity > 20 ? 'badge-success' : 'badge-warning';
+            return `
+            <tr>
+                <td><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">${p.sku || '—'}</span></td>
+                <td>
+                    <div style="font-weight:500">${p.name}</div>
+                    ${p.barcode ? `<div style="font-size:11px;color:var(--text-muted)">🔖 ${p.barcode}</div>` : ''}
+                </td>
+                <td><span class="badge badge-accent">${p.category || '—'}</span></td>
+                <td style="font-family:var(--font-mono);font-weight:600">${formatCurrency(p.selling_price)}</td>
+                <td style="font-family:var(--font-mono);color:var(--text-muted)">${formatCurrency(p.purchase_price)}</td>
+                <td>
+                    <span class="badge ${stockBadge}">${p.stock_quantity} ${p.unit}</span>
+                    ${p.is_low_stock ? '<span style="font-size:10px;color:var(--danger);display:block;margin-top:2px">⚠ Low stock</span>' : ''}
+                </td>
+                <td><span class="badge badge-info">${p.tax_rate}%</span></td>
+                <td><span class="${p.profit_margin > 30 ? 'text-success' : p.profit_margin > 15 ? 'text-warning' : 'text-danger'}" style="font-weight:600">${p.profit_margin}%</span></td>
+                <td><span class="badge ${p.is_active ? 'badge-success' : 'badge-danger'}">${p.is_active ? 'Active' : 'Inactive'}</span></td>
+                <td>
+                    <div style="display:flex;gap:6px">
+                        <button class="btn btn-ghost btn-sm" onclick="editProduct(${JSON.stringify(p).replace(/"/g,'&quot;')})">✏</button>
+                        <button class="btn btn-ghost btn-sm" onclick="openStockModal(${p.id}, '${p.name.replace(/'/g,"\\'")}', ${p.stock_quantity})">📦</button>
+                    </div>
+                </td>
+            </tr>`;
+        }).join('');
+    }
+    
+    document.getElementById('paginationInfo').textContent = `Page ${currentPage} of ${totalPages} • ${data.total} products`;
+    document.getElementById('prevBtn').disabled = currentPage <= 1;
+    document.getElementById('nextBtn').disabled = currentPage >= totalPages;
+    
+    loadInventoryStats(data.products);
+}
+
+function loadInventoryStats(products) {
+    document.getElementById('statTotal').textContent = products.length;
+    const low = products.filter(p => p.is_low_stock).length;
+    document.getElementById('statLow').textContent = low;
+    const value = products.reduce((a, p) => a + p.stock_quantity * p.purchase_price, 0);
+    document.getElementById('statValue').textContent = formatCurrency(value);
+    
+    api('/inventory/api/expiry-alert').then(d => {
+        document.getElementById('statExpiry').textContent = d.count;
+    });
+}
+
+function changePage(delta) {
+    currentPage = Math.max(1, Math.min(totalPages, currentPage + delta));
+    loadProducts();
+}
+
+function editProduct(p) {
+    editProductId = p.id;
+    document.getElementById('productModalTitle').textContent = 'Edit Product';
+    document.getElementById('editProductId').value = p.id;
+    document.getElementById('pName').value = p.name;
+    document.getElementById('pSku').value = p.sku || '';
+    document.getElementById('pBarcode').value = p.barcode || '';
+    document.getElementById('pPurchasePrice').value = p.purchase_price;
+    document.getElementById('pSellingPrice').value = p.selling_price;
+    document.getElementById('pMrp').value = p.mrp || '';
+    document.getElementById('pTax').value = p.tax_rate;
+    document.getElementById('pStock').value = p.stock_quantity;
+    document.getElementById('pMinStock').value = p.min_stock_level;
+    document.getElementById('pUnit').value = p.unit;
+    document.getElementById('pCategory').value = p.category_id || '';
+    document.getElementById('pExpiry').value = p.expiry_date || '';
+    document.getElementById('pDesc').value = p.description || '';
+    openModal('addProductModal');
+}
+
+async function saveProduct() {
+    const data = {
+        name: document.getElementById('pName').value,
+        sku: document.getElementById('pSku').value,
+        barcode: document.getElementById('pBarcode').value,
+        purchase_price: parseFloat(document.getElementById('pPurchasePrice').value) || 0,
+        selling_price: parseFloat(document.getElementById('pSellingPrice').value),
+        mrp: parseFloat(document.getElementById('pMrp').value) || null,
+        tax_rate: parseFloat(document.getElementById('pTax').value),
+        stock_quantity: parseInt(document.getElementById('pStock').value) || 0,
+        min_stock_level: parseInt(document.getElementById('pMinStock').value) || 10,
+        unit: document.getElementById('pUnit').value,
+        category_id: document.getElementById('pCategory').value || null,
+        expiry_date: document.getElementById('pExpiry').value || null,
+        description: document.getElementById('pDesc').value
+    };
+    
+    if (!data.name || !data.selling_price) { showToast('Name and selling price are required', 'error'); return; }
+    
+    const id = document.getElementById('editProductId').value;
+    const url = id ? `/inventory/api/products/${id}` : '/inventory/api/products';
+    const method = id ? 'PUT' : 'POST';
+    
+    const res = await api(url, { method, body: JSON.stringify(data) });
+    if (res.success) {
+        showToast(id ? 'Product updated!' : 'Product added!');
+        closeModal('addProductModal');
+        document.getElementById('editProductId').value = '';
+        editProductId = null;
+        loadProducts();
+    }
+}
+
+function openStockModal(id, name, currentStock) {
+    stockProductId = id;
+    document.getElementById('stockProductName').textContent = name;
+    document.getElementById('currentStock').textContent = currentStock;
+    document.getElementById('stockAdj').value = '';
+    openModal('stockModal');
+}
+
+async function updateStock() {
+    const adj = parseInt(document.getElementById('stockAdj').value);
+    if (isNaN(adj)) { showToast('Enter a valid number', 'error'); return; }
+    const res = await api(`/inventory/api/products/${stockProductId}/stock`, {
+        method: 'POST',
+        body: JSON.stringify({ adjustment: adj })
+    });
+    if (res.success) {
+        showToast(`Stock updated to ${res.new_stock}`);
+        closeModal('stockModal');
+        loadProducts();
+    }
+}
+
+function exportInventory() {
+    window.open('/inventory/api/products?per_page=1000', '_blank');
+}
+
+// Clear modal on open
+document.getElementById('addProductModal').addEventListener('click', function(e) {
+    if (e.target === this) return;
+});
+
+loadCategories();
+loadProducts();
+</script>
+{% endblock %}
